@@ -7,7 +7,13 @@ defmodule AppleBusinessRegistry.Client do
     :client_id,
     :client_secret,
     :base_url,
-    :req_options
+    :req_options,
+    # Never serialize legacy developer-key settings as GET parameters.
+    :team_id,
+    :key_id,
+    :private_key,
+    :private_key_path,
+    :token_ttl_seconds
   ]
 
   @meta_keys [:decode, :params]
@@ -15,102 +21,60 @@ defmodule AppleBusinessRegistry.Client do
   @doc "Make an authenticated GET request to the API."
   @spec get(String.t(), keyword()) :: {:ok, term()} | {:error, term()}
   def get(path, opts) do
-    {config_opts, meta, params} = split_opts(opts)
-    config = Config.load(config_opts)
-
-    with {:ok, access_token} <- TokenCache.fetch(config_opts) do
-      req =
-        Req.new(
-          base_url: config.base_url,
-          headers: [
-            {"accept", "application/json"},
-            {"content-type", "application/json"}
-          ],
-          auth: {:bearer, access_token}
-        )
-        |> Req.merge(config.req_options)
-
-      query_params = Keyword.get(meta, :params, %{})
-      merged_params = Map.merge(query_params, Map.new(params))
-
-      req
-      |> Req.get(url: path, params: merged_params)
-      |> normalize(meta, config_opts)
-    end
+    {config, meta, params} = split_opts(opts)
+    query = Map.merge(Map.new(Keyword.get(meta, :params, %{})), Map.new(params))
+    request(:get, path, config, meta, params: query)
   end
 
   @doc "Make an authenticated POST request to the API."
   @spec post(String.t(), map(), keyword()) :: {:ok, term()} | {:error, term()}
   def post(path, body, opts) do
-    {config_opts, meta, _params} = split_opts(opts)
-    config = Config.load(config_opts)
-
-    with {:ok, access_token} <- TokenCache.fetch(config_opts) do
-      req =
-        Req.new(
-          base_url: config.base_url,
-          headers: [
-            {"accept", "application/json"},
-            {"content-type", "application/json"}
-          ],
-          auth: {:bearer, access_token}
-        )
-        |> Req.merge(config.req_options)
-
-      req
-      |> Req.post(url: path, json: body)
-      |> normalize(meta, config_opts)
-    end
+    {config, meta, _} = split_opts(opts)
+    request(:post, path, config, meta, json: body)
   end
 
   @doc "Make an authenticated PATCH request to the API."
   @spec patch(String.t(), map(), keyword()) :: {:ok, term()} | {:error, term()}
   def patch(path, body, opts) do
-    {config_opts, meta, _params} = split_opts(opts)
-    config = Config.load(config_opts)
-
-    with {:ok, access_token} <- TokenCache.fetch(config_opts) do
-      req =
-        Req.new(
-          base_url: config.base_url,
-          headers: [
-            {"accept", "application/json"},
-            {"content-type", "application/json"}
-          ],
-          auth: {:bearer, access_token}
-        )
-        |> Req.merge(config.req_options)
-
-      req
-      |> Req.patch(url: path, json: body)
-      |> normalize(meta, config_opts)
-    end
+    {config, meta, _} = split_opts(opts)
+    request(:patch, path, config, meta, json: body)
   end
 
   @doc "Make an authenticated DELETE request to the API."
   @spec delete(String.t(), keyword()) :: :ok | {:error, term()}
   def delete(path, opts) do
-    {config_opts, _meta, _params} = split_opts(opts)
-    config = Config.load(config_opts)
+    {config, _, _} = split_opts(opts)
+    request(:delete, path, config, [], [])
+  end
 
-    with {:ok, access_token} <- TokenCache.fetch(config_opts) do
+  defp split_opts(opts) do
+    {config, rest} = Keyword.split(opts, @config_keys)
+    {meta, params} = Keyword.split(rest, @meta_keys)
+    {Config.load(config), meta, params}
+  end
+
+  defp request(method, path, config, meta, payload) do
+    with {:ok, token} <- TokenCache.fetch_config(config) do
       req =
-        Req.new(
+        Req.new(config.req_options)
+        |> Req.merge(
           base_url: config.base_url,
-          headers: [
-            {"accept", "application/json"},
-            {"content-type", "application/json"}
-          ],
-          auth: {:bearer, access_token}
+          headers: [{"accept", "application/json"}],
+          auth: {:bearer, token},
+          retry: false,
+          redirect: false
         )
-        |> Req.merge(config.req_options)
 
-      case Req.delete(req, url: path) do
-        {:ok, %Req.Response{status: status}} when status in 200..299 ->
-          :ok
+      case Req.request(req, [method: method, url: path] ++ payload) do
+        {:ok, %Req.Response{status: status, body: body}} when status in 200..299 ->
+          cond do
+            method == :delete -> :ok
+            Keyword.get(meta, :decode, false) -> {:ok, decode_body(body)}
+            true -> {:ok, body}
+          end
 
         {:ok, %Req.Response{status: status, body: body}} ->
-          invalidate_on_unauthorized(status, config_opts)
+          if status == 401, do: TokenCache.invalidate_rejected(config, token)
           {:error, Error.from_http(status, body)}
 
         {:error, reason} ->
@@ -118,34 +82,6 @@ defmodule AppleBusinessRegistry.Client do
       end
     end
   end
-
-  defp split_opts(opts) do
-    {config, rest} = Keyword.split(opts, @config_keys)
-    {meta, params} = Keyword.split(rest, @meta_keys)
-    {config, meta, params}
-  end
-
-  defp normalize({:ok, %Req.Response{status: status, body: body}}, meta, _config_opts)
-       when status in 200..299 do
-    if Keyword.get(meta, :decode, false) do
-      {:ok, decode_body(body)}
-    else
-      {:ok, body}
-    end
-  end
-
-  defp normalize({:ok, %Req.Response{status: status, body: body}}, _meta, config_opts) do
-    invalidate_on_unauthorized(status, config_opts)
-    {:error, Error.from_http(status, body)}
-  end
-
-  defp normalize({:error, reason}, _meta, _config_opts),
-    do: {:error, {:transport_error, reason}}
-
-  defp invalidate_on_unauthorized(401, config_opts),
-    do: TokenCache.invalidate(config_opts)
-
-  defp invalidate_on_unauthorized(_status, _config_opts), do: :ok
 
   defp decode_body(body) when is_map(body) do
     cond do

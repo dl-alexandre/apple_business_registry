@@ -33,20 +33,24 @@ defmodule AppleBusinessRegistry.Token do
   @spec access_token_with_expiry(keyword()) ::
           {:ok, String.t(), integer()} | {:error, term()}
   def access_token_with_expiry(opts \\ []) do
-    config = Config.load(opts)
+    exchange(Config.load(opts))
+  end
 
+  @doc false
+  @spec exchange(Config.t()) :: {:ok, String.t(), integer()} | {:error, term()}
+  def exchange(config) do
     with {:ok, client_id} <- require_field(config.client_id, :client_id),
          {:ok, client_secret} <- require_field(config.client_secret, :client_secret),
-         {:ok, base_url} <- require_field(config.base_url, :base_url) do
+         {:ok, base_url} <- require_field(config.base_url, :base_url),
+         :ok <- Config.validate_url(base_url) do
       req =
-        Req.new(
+        Req.new(config.req_options)
+        |> Req.merge(
           base_url: base_url,
-          headers: [
-            {"accept", "application/json"},
-            {"content-type", "application/json"}
-          ]
+          redirect: false,
+          retry: false,
+          headers: [{"accept", "application/json"}, {"content-type", "application/json"}]
         )
-        |> Req.merge(config.req_options)
 
       body = %{
         "client_id" => client_id,
@@ -60,7 +64,7 @@ defmodule AppleBusinessRegistry.Token do
           parse_token_response(response)
 
         {:ok, %Req.Response{status: status, body: response}} ->
-          {:error, Error.from_http(status, response)}
+          {:error, Error.token_failure(status, response)}
 
         {:error, reason} ->
           {:error, {:transport_error, reason}}
@@ -89,5 +93,6 @@ defmodule AppleBusinessRegistry.Token do
 
   defp require_field(nil, name), do: {:error, {:missing_config, name}}
   defp require_field("", name), do: {:error, {:missing_config, name}}
-  defp require_field(value, _name), do: {:ok, value}
+  defp require_field(value, _name) when is_binary(value), do: {:ok, value}
+  defp require_field(_, name), do: {:error, {:invalid_config, name}}
 end

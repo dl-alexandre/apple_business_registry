@@ -22,7 +22,7 @@ defmodule AppleBusinessRegistry.TokenCache do
 
   @doc "Return a fresh cached token for the application configuration."
   @spec fetch() :: {:ok, String.t()} | {:error, term()}
-  def fetch(), do: fetch([])
+  def fetch, do: fetch([])
 
   @doc "Return a fresh cached token for the provided configuration options."
   @spec fetch(keyword() | GenServer.server()) :: {:ok, String.t()} | {:error, term()}
@@ -30,12 +30,17 @@ defmodule AppleBusinessRegistry.TokenCache do
 
   @doc false
   def fetch(server) when is_atom(server) or is_pid(server) or is_tuple(server),
-    do: GenServer.call(server, {:fetch, []})
+    do: fetch([], server)
 
   @doc false
   @spec fetch(keyword(), GenServer.server()) :: {:ok, String.t()} | {:error, term()}
   def fetch(opts, server) when is_list(opts) do
-    GenServer.call(server, {:fetch, opts})
+    fetch_config(Config.load(opts), server)
+  end
+
+  @doc false
+  def fetch_config(config, server \\ __MODULE__) do
+    GenServer.call(server, {:fetch, config}, :infinity)
   end
 
   @doc "Forget all cached tokens. Primarily useful in tests."
@@ -47,15 +52,20 @@ defmodule AppleBusinessRegistry.TokenCache do
   @doc "Forget the token for one configuration, such as after a 401 response."
   @spec invalidate(keyword(), GenServer.server()) :: :ok
   def invalidate(opts, server \\ __MODULE__) do
-    GenServer.call(server, {:invalidate, opts})
+    GenServer.call(server, {:invalidate, Config.cache_key(Config.load(opts)), :any})
+  end
+
+  @doc false
+  def invalidate_rejected(config, token) do
+    GenServer.call(__MODULE__, {:invalidate, Config.cache_key(config), token})
   end
 
   @impl true
   def init(:ok), do: {:ok, %{tokens: %{}}}
 
   @impl true
-  def handle_call({:fetch, opts}, _from, %{tokens: tokens} = state) do
-    key = opts |> Config.load() |> Config.cache_key()
+  def handle_call({:fetch, config}, _from, %{tokens: tokens} = state) do
+    key = Config.cache_key(config)
     now = System.system_time(:second)
 
     case Map.get(tokens, key) do
@@ -63,19 +73,27 @@ defmodule AppleBusinessRegistry.TokenCache do
         {:reply, {:ok, token}, state}
 
       _expired_or_missing ->
-        case Token.access_token_with_expiry(opts) do
+        tokens = Map.reject(tokens, fn {_, {_, expiry}} -> expiry <= now end)
+
+        case Token.exchange(config) do
           {:ok, token, expires_at} ->
             {:reply, {:ok, token}, %{state | tokens: Map.put(tokens, key, {token, expires_at})}}
 
           {:error, _} = error ->
-            {:reply, error, state}
+            {:reply, error, %{state | tokens: tokens}}
         end
     end
   end
 
-  def handle_call({:invalidate, opts}, _from, %{tokens: tokens} = state) do
-    key = opts |> Config.load() |> Config.cache_key()
-    {:reply, :ok, %{state | tokens: Map.delete(tokens, key)}}
+  def handle_call({:invalidate, key, rejected}, _from, %{tokens: tokens} = state) do
+    # A delayed 401 for an old request must not discard a newer credential.
+    case Map.get(tokens, key) do
+      {token, _} when rejected == :any or rejected == token ->
+        {:reply, :ok, %{state | tokens: Map.delete(tokens, key)}}
+
+      _ ->
+        {:reply, :ok, state}
+    end
   end
 
   def handle_call(:clear, _from, state) do

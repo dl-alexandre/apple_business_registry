@@ -128,7 +128,9 @@ defmodule AppleBusinessRegistry.TokenTest do
   end
 
   test "the obsolete JWT entry point reports that this API uses Service Accounts" do
+    legacy_signer = Function.capture(Token, :generate_jwt, 1)
+
     assert {:error, {:unsupported_auth_flow, :service_account_client_credentials}} =
-             apply(Token, :generate_jwt, [[]])
+             legacy_signer.([])
   end
 end

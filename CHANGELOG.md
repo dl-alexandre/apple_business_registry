@@ -10,6 +10,8 @@
 - Add documented brand and organization-scoped location read paths. Deprecate legacy business, search, validation, and location mutation helpers whose routes are absent from the current Partner API specification.
 - Keep `Token.generate_jwt/1` as a deprecated compatibility stub that returns an explicit unsupported-flow error.
 - Remove the no-longer-needed JOSE dependency.
+- Require HTTPS outside local tests, refuse redirects, and keep credentials out of query strings and authentication errors.
+- Update the example configuration and opt-in smoke test for Service Account access.
 
 ### Migration
 

@@ -272,7 +272,7 @@ defmodule AppleBusinessRegistry do
   @spec search_businesses(String.t(), opts) :: {:ok, list(map())} | {:error, term()}
   def search_businesses(query, opts \\ []) when is_binary(query) do
     params = Keyword.get(opts, :filters, %{})
-    merged_opts = Keyword.put(opts, :q, query)
+    merged_opts = opts |> Keyword.delete(:filters) |> Keyword.put(:q, query)
     Client.get("/v1/businesses/search", Keyword.put(merged_opts, :params, params))
   end
 

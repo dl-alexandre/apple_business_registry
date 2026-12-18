@@ -40,7 +40,7 @@ config :apple_business_registry,
   base_url: System.get_env("APPLE_BUSINESS_API_BASE_URL")
 ```
 
-The Apple Partner API guide documents its paths relative to `{url}` and does not publish one universal base URL for every partner environment. Obtain the correct API Integration Environment or production URL through Apple's onboarding process and set it as `base_url`. This package intentionally has no default base URL. The same values can be passed as per-call keyword options, which take precedence over application configuration.
+The Apple Partner API guide documents its paths relative to `{url}` and does not publish one universal base URL for every partner environment. Obtain the correct API Integration Environment or production URL through Apple's onboarding process and set it as `base_url`. This package intentionally has no default base URL. Use a trusted HTTPS URL. Plain HTTP is accepted only on loopback for local tests. The client does not follow redirects. Pass overrides only from trusted application code, since the configured host receives your credentials.
 
 ## Authentication and token lifecycle
 
@@ -58,6 +58,13 @@ AppleBusinessRegistry.get_location("APPLE_ORG_ID", "APPLE_LOCATION_ID")
 ```
 
 Collection methods return Apple's response map (`data`, `pagination`, and `total`) so callers can follow the cursors described in the API documentation. Query parameters such as `limit`, `after`, and `ql` can be supplied as keyword options.
+
+## Read-only smoke test
+
+Export the variables in `.env.example`, including the Apple organization ID.
+Run `APPLE_BUSINESS_REGISTRY_RUN_API=true mix run test_live.exs` to authenticate
+and request one brand. The script omits credentials, token values and business
+data from its output. With the flag unset, it skips all requests.
 
 ## Migrating from 0.3
 
