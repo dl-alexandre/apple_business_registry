@@ -1,6 +1,9 @@
 defmodule AppleBusinessRegistry.Business do
   @moduledoc """
-  Business struct representing a registered business in Apple Business Registry.
+  Legacy business struct used by the deprecated 0.3 business-registration helpers.
+
+  Apple's current Business Partner API represents brands with a different
+  resource shape; this struct is not an Apple Business Partner API Brand model.
 
   ## Fields
 

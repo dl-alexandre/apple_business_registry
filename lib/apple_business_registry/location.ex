@@ -1,6 +1,9 @@
 defmodule AppleBusinessRegistry.Location do
   @moduledoc """
-  Location struct representing a business location in Apple Business Registry.
+  Legacy location struct used by the deprecated 0.3 location helpers.
+
+  Apple's current Business Partner API nests location data under
+  `locationDetails`; this struct does not model the full Partner API response.
 
   ## Fields
 

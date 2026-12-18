@@ -1,5 +1,5 @@
 defmodule AppleBusinessRegistry.Error do
-  @moduledoc "Structured error returned from the Apple Business Registry API."
+  @moduledoc "Structured error returned from Apple Business Partner API requests."
 
   defexception [:message, :status, :details]
 
@@ -19,16 +19,26 @@ defmodule AppleBusinessRegistry.Error do
     }
   end
 
-  defp reason_for(400), do: "bad request — invalid request format or parameters"
-  defp reason_for(401), do: "unauthorized — token rejected by Apple Business Registry API"
-  defp reason_for(403), do: "forbidden — Business Registry capability or key configuration issue"
-  defp reason_for(404), do: "not found — business or location does not exist"
-  defp reason_for(409), do: "conflict — resource already exists or has conflicting state"
+  @doc false
+  @spec invalid_token_response(term()) :: t()
+  def invalid_token_response(body) do
+    %__MODULE__{
+      message: "Apple Business Partner API returned an invalid Service Account token response",
+      status: nil,
+      details: body
+    }
+  end
+
+  defp reason_for(400), do: "bad request — Apple rejected the request format or parameters"
+  defp reason_for(401), do: "unauthorized — Apple rejected the credentials or access token"
+  defp reason_for(403), do: "forbidden — check partner approval and Service Account permissions"
+  defp reason_for(404), do: "not found — the requested resource or route was not found"
+  defp reason_for(409), do: "conflict — the resource has a conflicting state"
 
   defp reason_for(422),
-    do: "unprocessable entity — validation failed for business or location data"
+    do: "unprocessable entity — Apple could not process the submitted resource"
 
-  defp reason_for(429), do: "rate limited by Apple Business Registry API"
-  defp reason_for(status) when status in 500..599, do: "Apple Business Registry API server error"
-  defp reason_for(_), do: "Apple Business Registry API request failed"
+  defp reason_for(429), do: "rate limited by Apple Business Partner API"
+  defp reason_for(status) when status in 500..599, do: "Apple Business Partner API server error"
+  defp reason_for(_), do: "Apple Business Partner API request failed"
 end

@@ -1,58 +1,42 @@
 defmodule AppleBusinessRegistry.Config do
   @moduledoc false
 
-  @default_base_url "https://businessregistry.apple.com"
-  @default_ttl 30 * 60
-
-  defstruct [
-    :team_id,
-    :key_id,
-    :private_key,
-    :private_key_path,
-    :base_url,
-    :token_ttl_seconds,
-    :req_options
-  ]
+  defstruct [:client_id, :client_secret, :base_url, :req_options]
 
   @type t :: %__MODULE__{
-          team_id: String.t() | nil,
-          key_id: String.t() | nil,
-          private_key: String.t() | nil,
-          private_key_path: String.t() | nil,
-          base_url: String.t(),
-          token_ttl_seconds: pos_integer(),
+          client_id: String.t() | nil,
+          client_secret: String.t() | nil,
+          base_url: String.t() | nil,
           req_options: keyword()
         }
 
-  @doc """
-  Build a config struct by merging `Application.get_all_env/1` with per-call `opts`.
-  Per-call options win.
-  """
+  @doc "Build a config struct by merging application env with per-call options. Per-call options win."
   @spec load(keyword()) :: t()
   def load(opts \\ []) do
-    env = Application.get_all_env(:apple_business_registry)
-    merged = Keyword.merge(env, opts)
+    merged = Keyword.merge(Application.get_all_env(:apple_business_registry), opts)
 
     %__MODULE__{
-      team_id: fetch(merged, :team_id),
-      key_id: fetch(merged, :key_id),
-      private_key: fetch(merged, :private_key),
-      private_key_path: fetch(merged, :private_key_path),
-      base_url: Keyword.get(merged, :base_url, @default_base_url),
-      token_ttl_seconds: Keyword.get(merged, :token_ttl_seconds, @default_ttl),
+      client_id: fetch(merged, :client_id),
+      client_secret: fetch(merged, :client_secret),
+      base_url: fetch(merged, :base_url),
       req_options: Keyword.get(merged, :req_options, [])
     }
   end
 
-  @doc "Return the PEM string, reading from `:private_key_path` if needed."
-  @spec private_key_pem!(t()) :: String.t()
-  def private_key_pem!(%__MODULE__{private_key: pem}) when is_binary(pem) and pem != "", do: pem
+  @doc "Return a non-reversible key for isolating cached tokens by account and API environment."
+  @spec cache_key(t()) :: binary()
+  def cache_key(%__MODULE__{} = config) do
+    identity = {
+      config.client_id,
+      config.client_secret,
+      normalize_base_url(config.base_url)
+    }
 
-  def private_key_pem!(%__MODULE__{private_key_path: path}) when is_binary(path) and path != "" do
-    File.read!(path)
+    :crypto.hash(:sha256, :erlang.term_to_binary(identity))
   end
 
-  def private_key_pem!(_), do: raise(ArgumentError, "missing :private_key or :private_key_path")
+  defp normalize_base_url(url) when is_binary(url), do: String.trim_trailing(url, "/")
+  defp normalize_base_url(url), do: url
 
   defp fetch(kw, key) do
     case Keyword.get(kw, key) do

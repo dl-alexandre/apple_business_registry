@@ -1,7 +1,7 @@
 defmodule AppleBusinessRegistry.MixProject do
   use Mix.Project
 
-  @version "0.3.1"
+  @version "0.4.0"
   @source_url "https://github.com/dl-alexandre/apple_business_registry"
 
   def project do
@@ -21,7 +21,7 @@ defmodule AppleBusinessRegistry.MixProject do
 
   def application do
     [
-      extra_applications: [:logger, :crypto, :public_key],
+      extra_applications: [:logger, :crypto],
       mod: {AppleBusinessRegistry.Application, []}
     ]
   end
@@ -32,7 +32,6 @@ defmodule AppleBusinessRegistry.MixProject do
   defp deps do
     [
       {:req, ">= 0.6.1 and < 1.0.0"},
-      {:jose, ">= 1.11.13 and < 2.0.0"},
       # Enforce patched HTTP dependencies even when the host app keeps an older lock.
       {:mint, "~> 1.12", runtime: false},
       {:hpax, ">= 1.1.1 and < 2.0.0", runtime: false},
@@ -44,7 +43,7 @@ defmodule AppleBusinessRegistry.MixProject do
   end
 
   defp description do
-    "Experimental Elixir client for Apple Business Registry / Business Connect APIs."
+    "Experimental Elixir client for Apple's gated Business Partner API authentication."
   end
 
   defp package do

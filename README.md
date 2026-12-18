@@ -1,45 +1,77 @@
 # AppleBusinessRegistry
 
-Elixir client for Apple Business Registry / Apple Business Connect-style business and location management APIs.
+An experimental Elixir client for the gated [Apple Business Partner API](https://business.apple.com/docs/onboarding-guide), which lets approved third-party partners manage brand and location data.
 
-## Status
+## Status and access
 
-This package is currently **experimental**.
+This package implements the documented Service Account token exchange and has local HTTP tests for the request and response handling. It has not been tested with a live Apple account or partner environment. Apple requires partner approval before Service Accounts or Partner API resource access can be used. A successful local test does not establish that a Service Account, environment, permission, or endpoint is enabled for your partner.
 
-The Elixir client surface and tests are in place, but Apple’s current Business Connect API onboarding appears to use Business Connect service accounts (`client_id` and `client_secret`) rather than the older developer-key-style JWT flow this package currently implements.
+Apple's current documentation exposes `list_brands/2`, `get_brand/3`, `list_locations/2`, and `get_location/3` paths. Those requests still require the organization, API environment, and account permissions assigned by Apple. The older business CRUD, search, validation, and location mutation helpers from 0.3 remain callable for source compatibility, but they use routes that are not documented by the current Partner API and are deprecated.
 
-Because of that mismatch, treat this package as a draft until the auth layer is refactored to Apple’s current service-account model.
+Apple documents OAuth Apps for a user-authorized link to a specific organization's data. This package implements Service Accounts for automated partner-side access; it does not implement the OAuth App authorization-code and refresh-token flow.
 
-## Current Surface
+## Which Apple API is this?
 
-The implemented API includes:
+Apple uses similar names for two separate products:
 
-- business CRUD
-- location CRUD
-- search
-- validation helpers
-- struct decoding for businesses and locations
+- **Apple Business Partner API** manages brands and locations. Its Service Account flow sends `client_id` and `client_secret` directly in a JSON `client_credentials` request. This is the API implemented here. See [Service Account overview](https://business.apple.com/docs/api/v1/service_accounts/overview), [Request Service Account Token](https://business.apple.com/docs/api/v1/service_accounts/request_token), and Apple's [Partner API access guide](https://support.apple.com/guide/business/apple-business-partner-api-access-abcb4226f877/web), which distinguishes it from the device, Blueprints, and Configuration API.
+- **Apple Business API / Admin API** manages devices, users, audit data, and device-management services. Apple's [OAuth guide](https://developer.apple.com/documentation/apple-school-and-business-manager-api/implementing-oauth-for-the-apple-school-manager-and-apple-business-api) documents API-account credentials and a signed JWT client assertion for that separate API. Those credentials, JWTs, scopes, and token endpoints are not interchangeable with Partner API Service Accounts.
 
-## Installation
+## Install
 
 ```elixir
-defp deps do
+def deps do
   [
-    {:apple_business_registry, "~> 0.3.1"}
+    {:apple_business_registry, "~> 0.4.0"}
   ]
 end
 ```
 
-## What Works Today
+## Configure a Partner API Service Account
 
-- package compiles
-- test suite passes
-- top-level public API is documented in `lib/apple_business_registry.ex`
-- `test_live.exs` exists for the eventual live auth path
+An Apple-approved partner administrator creates a Service Account in Apple Business under **Settings → Integrations → API**. Apple displays the client ID and client secret when the account is created; store the secret securely. The Service Account's access level is configured in Apple Business as Read Only or Read + Write and applies across the APIs the partner is approved to use.
 
-## Publishing Note
+Configure the values issued for your partner and environment:
 
-If you publish this package before the auth refactor, it should be clearly marked as preview or experimental.
+```elixir
+config :apple_business_registry,
+  client_id: System.get_env("APPLE_BUSINESS_CLIENT_ID"),
+  client_secret: System.get_env("APPLE_BUSINESS_CLIENT_SECRET"),
+  base_url: System.get_env("APPLE_BUSINESS_API_BASE_URL")
+```
+
+The Apple Partner API guide documents its paths relative to `{url}` and does not publish one universal base URL for every partner environment. Obtain the correct API Integration Environment or production URL through Apple's onboarding process and set it as `base_url`. This package intentionally has no default base URL. The same values can be passed as per-call keyword options, which take precedence over application configuration.
+
+## Authentication and token lifecycle
+
+The token request is `POST {base_url}/api/v1/oauth2/token` with JSON fields `client_id`, `client_secret`, `grant_type: "client_credentials"`, and the fixed required `scope: "business"`. The scope is not a permission selector; Apple's Service Account settings and partner approval determine access.
+
+Apple documents a 60-minute access token and no refresh token for this grant. The client uses the response's required `expires_in` value, caches tokens by client ID, client secret, and base URL, and obtains a new token when 60 seconds or less remain. A 401 response evicts only that configuration's cached token; the failed request is returned to the caller, and a later call requests a new token. The client does not retry a failed API request automatically.
+
+```elixir
+AppleBusinessRegistry.token()
+
+AppleBusinessRegistry.list_brands("APPLE_ORG_ID", base_url: System.fetch_env!("APPLE_BUSINESS_API_BASE_URL"))
+AppleBusinessRegistry.get_brand("APPLE_ORG_ID", "APPLE_BRAND_ID")
+AppleBusinessRegistry.list_locations("APPLE_ORG_ID", limit: 100)
+AppleBusinessRegistry.get_location("APPLE_ORG_ID", "APPLE_LOCATION_ID")
+```
+
+Collection methods return Apple's response map (`data`, `pagination`, and `total`) so callers can follow the cursors described in the API documentation. Query parameters such as `limit`, `after`, and `ql` can be supplied as keyword options.
+
+## Migrating from 0.3
+
+Replace the developer-key JWT configuration with the Service Account configuration above:
+
+| 0.3 setting/API | 0.4 setting/API |
+| --- | --- |
+| `team_id`, `key_id`, `private_key`, `private_key_path` | `client_id`, `client_secret` |
+| guessed default `base_url` | required Apple-provided `base_url` |
+| `token_ttl_seconds` | removed; use Apple's `expires_in` response |
+| `Token.generate_jwt/1` | deprecated and returns `{:error, {:unsupported_auth_flow, :service_account_client_credentials}}` |
+| `AppleBusinessRegistry.token/0` | retained; now obtains a Partner API Service Account token |
+
+The brand and location read helpers use the documented organization resource paths. Legacy business and mutation helpers remain in the module but are deprecated because their old paths and payloads are not part of the current Partner API specification. Migrate those calls against the current [brand](https://business.apple.com/docs/api/v1/brand/get) and [location](https://business.apple.com/docs/api/v1/location/get) references after confirming the operations and access enabled for your partner.
 
 ## License
 

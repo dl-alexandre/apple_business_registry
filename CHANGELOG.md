@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.0 (unreleased)
+
+### Changed
+
+- Replace the developer-key JWT assertion flow with Apple's documented Apple Business Partner API Service Account `client_credentials` flow.
+- Require partner-provided `client_id`, `client_secret`, and `base_url`; remove the guessed base URL and token-lifetime setting.
+- Cache tokens by Service Account and API environment, use Apple's `expires_in`, and evict a cached token after a 401 response.
+- Add documented brand and organization-scoped location read paths. Deprecate legacy business, search, validation, and location mutation helpers whose routes are absent from the current Partner API specification.
+- Keep `Token.generate_jwt/1` as a deprecated compatibility stub that returns an explicit unsupported-flow error.
+- Remove the no-longer-needed JOSE dependency.
+
+### Migration
+
+- Configure `client_id`, `client_secret`, and the Apple-provided `base_url` instead of developer-key fields.
+- See README for the separation between the brands/locations Partner API and Apple's device-management API, whose API-account JWT flow remains separate.
+
 ## 0.3.1 (2026-12-18)
 
 ### Security

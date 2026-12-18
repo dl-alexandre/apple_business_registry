@@ -1,15 +1,12 @@
 defmodule AppleBusinessRegistry.Client do
   @moduledoc false
 
-  alias AppleBusinessRegistry.{Business, Config, Error, Location, Token, TokenCache}
+  alias AppleBusinessRegistry.{Business, Config, Error, Location, TokenCache}
 
   @config_keys [
-    :team_id,
-    :key_id,
-    :private_key,
-    :private_key_path,
+    :client_id,
+    :client_secret,
     :base_url,
-    :token_ttl_seconds,
     :req_options
   ]
 
@@ -21,7 +18,7 @@ defmodule AppleBusinessRegistry.Client do
     {config_opts, meta, params} = split_opts(opts)
     config = Config.load(config_opts)
 
-    with {:ok, access_token} <- fetch_access_token(config_opts) do
+    with {:ok, access_token} <- TokenCache.fetch(config_opts) do
       req =
         Req.new(
           base_url: config.base_url,
@@ -38,7 +35,7 @@ defmodule AppleBusinessRegistry.Client do
 
       req
       |> Req.get(url: path, params: merged_params)
-      |> normalize(meta)
+      |> normalize(meta, config_opts)
     end
   end
 
@@ -48,7 +45,7 @@ defmodule AppleBusinessRegistry.Client do
     {config_opts, meta, _params} = split_opts(opts)
     config = Config.load(config_opts)
 
-    with {:ok, access_token} <- fetch_access_token(config_opts) do
+    with {:ok, access_token} <- TokenCache.fetch(config_opts) do
       req =
         Req.new(
           base_url: config.base_url,
@@ -62,7 +59,7 @@ defmodule AppleBusinessRegistry.Client do
 
       req
       |> Req.post(url: path, json: body)
-      |> normalize(meta)
+      |> normalize(meta, config_opts)
     end
   end
 
@@ -72,7 +69,7 @@ defmodule AppleBusinessRegistry.Client do
     {config_opts, meta, _params} = split_opts(opts)
     config = Config.load(config_opts)
 
-    with {:ok, access_token} <- fetch_access_token(config_opts) do
+    with {:ok, access_token} <- TokenCache.fetch(config_opts) do
       req =
         Req.new(
           base_url: config.base_url,
@@ -86,7 +83,7 @@ defmodule AppleBusinessRegistry.Client do
 
       req
       |> Req.patch(url: path, json: body)
-      |> normalize(meta)
+      |> normalize(meta, config_opts)
     end
   end
 
@@ -96,7 +93,7 @@ defmodule AppleBusinessRegistry.Client do
     {config_opts, _meta, _params} = split_opts(opts)
     config = Config.load(config_opts)
 
-    with {:ok, access_token} <- fetch_access_token(config_opts) do
+    with {:ok, access_token} <- TokenCache.fetch(config_opts) do
       req =
         Req.new(
           base_url: config.base_url,
@@ -113,6 +110,7 @@ defmodule AppleBusinessRegistry.Client do
           :ok
 
         {:ok, %Req.Response{status: status, body: body}} ->
+          invalidate_on_unauthorized(status, config_opts)
           {:error, Error.from_http(status, body)}
 
         {:error, reason} ->
@@ -121,16 +119,13 @@ defmodule AppleBusinessRegistry.Client do
     end
   end
 
-  defp fetch_access_token([]), do: TokenCache.fetch()
-  defp fetch_access_token(config_opts), do: Token.access_token(config_opts)
-
   defp split_opts(opts) do
     {config, rest} = Keyword.split(opts, @config_keys)
     {meta, params} = Keyword.split(rest, @meta_keys)
     {config, meta, params}
   end
 
-  defp normalize({:ok, %Req.Response{status: status, body: body}}, meta)
+  defp normalize({:ok, %Req.Response{status: status, body: body}}, meta, _config_opts)
        when status in 200..299 do
     if Keyword.get(meta, :decode, false) do
       {:ok, decode_body(body)}
@@ -139,11 +134,18 @@ defmodule AppleBusinessRegistry.Client do
     end
   end
 
-  defp normalize({:ok, %Req.Response{status: status, body: body}}, _meta),
-    do: {:error, Error.from_http(status, body)}
+  defp normalize({:ok, %Req.Response{status: status, body: body}}, _meta, config_opts) do
+    invalidate_on_unauthorized(status, config_opts)
+    {:error, Error.from_http(status, body)}
+  end
 
-  defp normalize({:error, reason}, _meta),
+  defp normalize({:error, reason}, _meta, _config_opts),
     do: {:error, {:transport_error, reason}}
+
+  defp invalidate_on_unauthorized(401, config_opts),
+    do: TokenCache.invalidate(config_opts)
+
+  defp invalidate_on_unauthorized(_status, _config_opts), do: :ok
 
   defp decode_body(body) when is_map(body) do
     cond do
