@@ -67,20 +67,25 @@ defmodule AppleBusinessRegistry.Client do
 
       case Req.request(req, [method: method, url: path] ++ payload) do
         {:ok, %Req.Response{status: status, body: body}} when status in 200..299 ->
-          cond do
-            method == :delete -> :ok
-            Keyword.get(meta, :decode, false) -> {:ok, decode_body(body)}
-            true -> {:ok, body}
-          end
+          success(method, meta, body)
+
+        {:ok, %Req.Response{status: 401, body: body}} ->
+          TokenCache.invalidate_rejected(config, token)
+          {:error, Error.from_http(401, body)}
 
         {:ok, %Req.Response{status: status, body: body}} ->
-          if status == 401, do: TokenCache.invalidate_rejected(config, token)
           {:error, Error.from_http(status, body)}
 
         {:error, reason} ->
           {:error, {:transport_error, reason}}
       end
     end
+  end
+
+  defp success(:delete, _meta, _body), do: :ok
+
+  defp success(_method, meta, body) do
+    if Keyword.get(meta, :decode, false), do: {:ok, decode_body(body)}, else: {:ok, body}
   end
 
   defp decode_body(body) when is_map(body) do
